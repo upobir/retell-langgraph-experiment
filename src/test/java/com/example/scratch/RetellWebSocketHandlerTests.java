@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,11 +17,13 @@ import org.springframework.web.socket.WebSocketSession;
 class RetellWebSocketHandlerTests {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RetellWebSocketHandler handler = new RetellWebSocketHandler();
+    private final RetellLlmService llmService = conversationHistory -> "I've heard your statement";
+    private final RetellWebSocketHandler handler = new RetellWebSocketHandler(llmService);
 
     @Test
     void sendsBeginMessageOnConnect() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-connect");
 
         handler.afterConnectionEstablished(session);
 
@@ -35,6 +38,7 @@ class RetellWebSocketHandlerTests {
     @Test
     void sendsStaticResponseForResponseRequired() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-response");
         TextMessage inbound = new TextMessage("""
                 {"interaction_type":"response_required","response_id":7}
                 """);
@@ -52,6 +56,7 @@ class RetellWebSocketHandlerTests {
     @Test
     void sendsStaticResponseForReminderRequired() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-reminder");
         TextMessage inbound = new TextMessage("""
                 {"interaction_type":"reminder_required","response_id":12}
                 """);
@@ -69,6 +74,7 @@ class RetellWebSocketHandlerTests {
     @Test
     void echoesPingPongEvent() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-ping");
         TextMessage inbound = new TextMessage("""
                 {"interaction_type":"ping_pong","timestamp":1703302407333}
                 """);
@@ -89,6 +95,7 @@ class RetellWebSocketHandlerTests {
     @Test
     void ignoresUpdateOnlyEvent() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-update");
         TextMessage inbound = new TextMessage("""
                 {"interaction_type":"update_only"}
                 """);
@@ -101,6 +108,7 @@ class RetellWebSocketHandlerTests {
     @Test
     void closesSessionForInvalidJson() throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn("session-invalid-json");
         TextMessage inbound = new TextMessage("not-json");
 
         handler.handleTextMessage(session, inbound);
