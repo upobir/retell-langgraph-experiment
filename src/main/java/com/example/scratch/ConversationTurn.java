@@ -1,4 +1,6 @@
 package com.example.scratch;
 
-public record ConversationTurn(String role, String content) {
+import java.io.Serializable;
+
+public record ConversationTurn(String role, String content) implements Serializable {
 }

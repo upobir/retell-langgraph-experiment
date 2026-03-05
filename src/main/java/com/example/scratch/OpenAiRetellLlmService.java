@@ -24,10 +24,15 @@ public class OpenAiRetellLlmService implements RetellLlmService {
 
     @Override
     public String generateResponse(List<ConversationTurn> conversationHistory) {
+        return generateResponse(conversationHistory, systemPrompt);
+    }
+
+    @Override
+    public String generateResponse(List<ConversationTurn> conversationHistory, String systemPromptOverride) {
         try {
             ChatCompletionCreateParams.Builder params = ChatCompletionCreateParams.builder()
                     .model(ChatModel.GPT_4O_MINI)
-                    .addSystemMessage(systemPrompt);
+                    .addSystemMessage(systemPromptOverride != null ? systemPromptOverride : systemPrompt);
 
             for (ConversationTurn turn : conversationHistory) {
                 String content = turn.content() == null ? "" : turn.content().trim();
@@ -52,7 +57,8 @@ public class OpenAiRetellLlmService implements RetellLlmService {
                     .findFirst()
                     .orElse(FALLBACK_RESPONSE);
         } catch (Exception ex) {
-            log.error("OpenAI generation failed, using fallback response", ex);
+            log.error("OpenAI generation failed (historySize={}): {} - using fallback",
+                    conversationHistory != null ? conversationHistory.size() : 0, ex.getMessage(), ex);
             return FALLBACK_RESPONSE;
         }
     }

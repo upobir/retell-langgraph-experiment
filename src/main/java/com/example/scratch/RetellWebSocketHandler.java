@@ -4,12 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,12 +19,21 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @RequiredArgsConstructor
 public class RetellWebSocketHandler extends TextWebSocketHandler {
 
-    private final RetellLlmService retellLlmService;
+    private final ConversationOrchastrator conversationOrchastrator;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Map<String, List<ConversationTurn>> conversationBySession = new ConcurrentHashMap<>();
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+        conversationOrchastrator.startSession(
+                session.getId(),
+                content -> {
+                    try {
+                        sendResponseEvent(session, 0, content, true, false);
+                    } catch (IOException e) {
+                        log.error("Failed to send response for session={}", session.getId(), e);
+                    }
+                }
+        );
         sendResponseEvent(session, 0, "", true, false);
     }
 
@@ -44,8 +49,7 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
         }
 
         String interactionType = payload.path("interaction_type").asText("");
-        updateConversationHistory(session, payload);
-        logInboundRetellMessage(interactionType, payload);
+        // logInboundRetellMessage(interactionType, payload);
         switch (interactionType) {
             case "response_required":
             case "reminder_required":
@@ -53,19 +57,19 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
                     log.warn("Skipping {} event without numeric response_id", interactionType);
                     return;
                 }
-                List<ConversationTurn> history = conversationBySession.getOrDefault(
+                String latestUserInput = extractLatestUserText(payload);
+                long responseId = payload.get("response_id").asLong();
+                conversationOrchastrator.processHumanTurn(
                         session.getId(),
-                        Collections.emptyList()
+                        latestUserInput,
+                        content -> {
+                            try {
+                                sendResponseEvent(session, responseId, content, true, false);
+                            } catch (IOException e) {
+                                log.error("Failed to send response for session={}", session.getId(), e);
+                            }
+                        }
                 );
-                String llmResponse = retellLlmService.generateResponse(history);
-                sendResponseEvent(
-                        session,
-                        payload.get("response_id").asLong(),
-                        llmResponse,
-                        true,
-                        false
-                );
-                appendAssistantResponse(session, llmResponse);
                 break;
             case "ping_pong":
                 sendPingPongEvent(session, payload.path("timestamp").asLong(Instant.now().toEpochMilli()));
@@ -81,7 +85,7 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        conversationBySession.remove(session.getId());
+        conversationOrchastrator.endSession(session.getId());
     }
 
     private void logInboundRetellMessage(String interactionType, JsonNode payload) {
@@ -102,33 +106,21 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
         );
     }
 
-    private void updateConversationHistory(WebSocketSession session, JsonNode payload) {
+    private String extractLatestUserText(JsonNode payload) {
         JsonNode transcript = payload.path("transcript");
-        if (!transcript.isArray()) {
-            return;
+        if (!transcript.isArray() || transcript.isEmpty()) {
+            return "";
         }
 
-        List<ConversationTurn> history = new ArrayList<>();
-        for (JsonNode utterance : transcript) {
+        for (int i = transcript.size() - 1; i >= 0; i--) {
+            JsonNode utterance = transcript.get(i);
             String role = utterance.path("role").asText("").trim();
             String content = utterance.path("content").asText("").trim();
-            if (content.isEmpty()) {
-                continue;
+            if ("user".equalsIgnoreCase(role) && !content.isEmpty()) {
+                return content;
             }
-            String normalizedRole = "user".equalsIgnoreCase(role) ? "user" : "assistant";
-            history.add(new ConversationTurn(normalizedRole, content));
         }
-        conversationBySession.put(session.getId(), List.copyOf(history));
-    }
-
-    private void appendAssistantResponse(WebSocketSession session, String content) {
-        conversationBySession.compute(session.getId(), (key, previous) -> {
-            List<ConversationTurn> updated = previous == null
-                    ? new ArrayList<>()
-                    : new ArrayList<>(previous);
-            updated.add(new ConversationTurn("assistant", content));
-            return List.copyOf(updated);
-        });
+        return "";
     }
 
     private void sendResponseEvent(
