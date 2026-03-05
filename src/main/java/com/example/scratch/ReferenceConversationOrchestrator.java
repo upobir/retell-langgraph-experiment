@@ -11,10 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.bsc.langgraph4j.CompileConfig;
 import org.bsc.langgraph4j.CompiledGraph;
 import org.bsc.langgraph4j.GraphInput;
-import org.bsc.langgraph4j.GraphStateException;
 import org.bsc.langgraph4j.RunnableConfig;
 import org.bsc.langgraph4j.StateGraph;
-import org.bsc.langgraph4j.CompiledGraph.StreamMode;
 import org.bsc.langgraph4j.action.AsyncCommandAction;
 import org.bsc.langgraph4j.action.AsyncNodeAction;
 import org.bsc.langgraph4j.action.AsyncNodeActionWithConfig;
@@ -23,14 +21,11 @@ import org.bsc.langgraph4j.checkpoint.MemorySaver;
 import org.bsc.langgraph4j.state.AgentState;
 import org.bsc.langgraph4j.state.Channel;
 import org.bsc.langgraph4j.state.Channels;
-import org.bsc.langgraph4j.state.StateSnapshot;
-import org.springframework.stereotype.Component;
 
 import static org.bsc.langgraph4j.StateGraph.START;
 
-@Component
 @Slf4j
-public class ConversationOrchastrator {
+public class ReferenceConversationOrchestrator {
 
     private static final String NODE_GREET = "greet";
     private static final String NODE_HUMAN_GREET = "human-greet";
@@ -45,24 +40,21 @@ public class ConversationOrchastrator {
     private final CompiledGraph<ConversationState> graph;
     private final Map<String, RunnableConfig> configs = new ConcurrentHashMap<>();
 
-
-    private final AsyncNodeAction<ConversationState> greetNode = AsyncNodeAction.node_async(state -> {
-        return Map.of(CHANNEL_HISTORY, new ConversationTurn("assistant", "Hello! What is your name?"));
-    });
+    private final AsyncNodeAction<ConversationState> greetNode = AsyncNodeAction.node_async(state ->
+            Map.of(CHANNEL_HISTORY, new ConversationTurn("assistant", "Hello! What is your name?"))
+    );
 
     private final AsyncCommandAction<ConversationState> checkNameRouter = AsyncCommandAction.command_async((state, config) -> {
         var history = state.history().orElseGet(List::of);
         log.info("Checking name router history={}", history);
-        if(history.get(history.size() - 1).content().contains("admin")) {
+        if (history.get(history.size() - 1).content().contains("admin")) {
             return new Command("admin");
         } else {
             return new Command("non-admin");
         }
     });
 
-    private final AsyncNodeAction<ConversationState> humanNode = AsyncNodeAction.node_async(state -> {
-        return Map.of();
-    });
+    private final AsyncNodeAction<ConversationState> humanNode = AsyncNodeAction.node_async(state -> Map.of());
 
     private final AsyncNodeActionWithConfig<ConversationState> llmAdminNode = AsyncNodeActionWithConfig.node_async((state, config) -> {
         List<ConversationTurn> history = state.history().orElseGet(List::of);
@@ -84,8 +76,7 @@ public class ConversationOrchastrator {
         return Map.of(CHANNEL_HISTORY, new ConversationTurn("assistant", response));
     });
 
-
-    public ConversationOrchastrator(RetellLlmService retellLlmService) throws Exception {
+    public ReferenceConversationOrchestrator(RetellLlmService retellLlmService) throws Exception {
         this.retellLlmService = retellLlmService;
         this.graph = buildGraph();
     }
@@ -101,8 +92,8 @@ public class ConversationOrchastrator {
                 .addEdge(START, NODE_GREET)
                 .addEdge(NODE_GREET, NODE_HUMAN_GREET)
                 .addConditionalEdges(NODE_HUMAN_GREET, checkNameRouter, Map.of(
-                    "admin", NODE_LLM_ADMIN,
-                    "non-admin", NODE_LLM_NON_ADMIN
+                        "admin", NODE_LLM_ADMIN,
+                        "non-admin", NODE_LLM_NON_ADMIN
                 ))
                 .addEdge(NODE_LLM_ADMIN, NODE_HUMAN_ADMIN)
                 .addEdge(NODE_LLM_NON_ADMIN, NODE_HUMAN_NON_ADMIN)
@@ -117,7 +108,6 @@ public class ConversationOrchastrator {
                 .build();
         return builder.compile(compileConfig);
     }
-
 
     private int consumeUpdates(int lastTurnIndex, ConversationState state, Consumer<String> respond) {
         List<ConversationTurn> history = state.history().orElseGet(List::of);
@@ -136,12 +126,12 @@ public class ConversationOrchastrator {
         }
 
         RunnableConfig config = RunnableConfig.builder()
-            .threadId(sessionId)
-            .putMetadata("llm-service", retellLlmService)
-            .build();
+                .threadId(sessionId)
+                .putMetadata("llm-service", retellLlmService)
+                .build();
         configs.put(sessionId, config);
         try {
-            var lastTurnIndex = -1;
+            int lastTurnIndex = -1;
             for (var nodeOutput : graph.stream(Map.of(), config)) {
                 log.info("node = {}", nodeOutput.node());
                 lastTurnIndex = consumeUpdates(lastTurnIndex, nodeOutput.state(), respond);
@@ -169,15 +159,13 @@ public class ConversationOrchastrator {
 
             var state = graph.getState(config).state();
             var history = state.history().orElseGet(List::of);
-            var lastTurnIndex = history.size() - 1;
+            int lastTurnIndex = history.size() - 1;
             for (var nodeOutput : graph.stream(GraphInput.resume(), config)) {
                 log.info("node = {}", nodeOutput.node());
                 lastTurnIndex = consumeUpdates(lastTurnIndex, nodeOutput.state(), respond);
             }
-            return;
         } catch (Exception ex) {
             log.error("Graph execution failed for session={}: {}", sessionId, ex.getMessage(), ex);
-            return;
         }
     }
 

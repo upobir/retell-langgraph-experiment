@@ -22,7 +22,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-websocket'
 	implementation 'com.fasterxml.jackson.core:jackson-databind'
-	implementation 'com.openai:openai-java:2.3.0'
+	implementation 'com.openai:openai-java:4.24.1'
 	implementation 'org.bsc.langgraph4j:langgraph4j-core:1.8.6'
 	compileOnly 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok'

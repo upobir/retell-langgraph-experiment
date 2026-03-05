@@ -19,12 +19,12 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @RequiredArgsConstructor
 public class RetellWebSocketHandler extends TextWebSocketHandler {
 
-    private final ConversationOrchastrator conversationOrchastrator;
+    private final ConversationOrchestrator conversationOrchestrator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        conversationOrchastrator.startSession(
+        conversationOrchestrator.startSession(
                 session.getId(),
                 content -> {
                     try {
@@ -59,7 +59,7 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
                 }
                 String latestUserInput = extractLatestUserText(payload);
                 long responseId = payload.get("response_id").asLong();
-                conversationOrchastrator.processHumanTurn(
+                conversationOrchestrator.processHumanTurn(
                         session.getId(),
                         latestUserInput,
                         content -> {
@@ -85,7 +85,7 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        conversationOrchastrator.endSession(session.getId());
+        conversationOrchestrator.endSession(session.getId());
     }
 
     private void logInboundRetellMessage(String interactionType, JsonNode payload) {

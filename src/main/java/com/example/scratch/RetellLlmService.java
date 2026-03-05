@@ -9,4 +9,6 @@ public interface RetellLlmService {
     default String generateResponse(List<ConversationTurn> conversationHistory, String systemPromptOverride) {
         return generateResponse(conversationHistory);
     }
+
+    <T> T getStructuredResponse(List<ConversationTurn> conversationHistory, String prompt, Class<T> clazz);
 }
