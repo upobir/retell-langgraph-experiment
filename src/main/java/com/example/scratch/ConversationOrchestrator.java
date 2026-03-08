@@ -269,7 +269,7 @@ public class ConversationOrchestrator {
             int lastTurnIndex = -1;
             List<String> bufferedResponses = new ArrayList<>();
             for (var nodeOutput : graph.stream(Map.of(), config)) {
-                log.info("node = {}", nodeOutput);
+                // log.info("node = {}", nodeOutput);
             }
             // Use final graph state as source of truth when consecutive nodes produce updates
             lastTurnIndex = consumeUpdates(lastTurnIndex, graph.getState(config).state(), bufferedResponses);
@@ -289,7 +289,7 @@ public class ConversationOrchestrator {
             return;
         }
 
-        log.info("HUMAN");
+        // log.info("HUMAN");
 
         try {
             RunnableConfig config = configs.get(sessionId);
@@ -303,7 +303,7 @@ public class ConversationOrchestrator {
             int lastTurnIndex = history.size() - 1;
             List<String> bufferedResponses = new ArrayList<>();
             for (var nodeOutput : graph.stream(GraphInput.resume(), config)) {
-                log.info("node = {}", nodeOutput);
+                // log.info("node = {}", nodeOutput);
             }
             lastTurnIndex = consumeUpdates(lastTurnIndex, graph.getState(config).state(), bufferedResponses);
             if (respond != null && !bufferedResponses.isEmpty()) {

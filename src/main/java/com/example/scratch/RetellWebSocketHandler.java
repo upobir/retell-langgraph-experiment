@@ -3,6 +3,7 @@ package com.example.scratch;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 @Component
@@ -19,11 +21,23 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @RequiredArgsConstructor
 public class RetellWebSocketHandler extends TextWebSocketHandler {
 
+    /** Max chars per WebSocket message to avoid "message too big" (Retell buffer limit). */
+    private static final int MAX_CHUNK_SIZE = 2048;
+
+    /** Per-session buffer size (bytes) - must match Tomcat config for large Retell transcripts. */
+    private static final int MAX_TEXT_MESSAGE_BUFFER_SIZE = 65_536;
+
     private final ConversationOrchestrator conversationOrchestrator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+        if (session instanceof NativeWebSocketSession nws) {
+            var nativeSession = nws.getNativeSession(jakarta.websocket.Session.class);
+            if (nativeSession != null) {
+                nativeSession.setMaxTextMessageBufferSize(MAX_TEXT_MESSAGE_BUFFER_SIZE);
+            }
+        }
         conversationOrchestrator.startSession(
                 session.getId(),
                 content -> {
@@ -39,9 +53,13 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws IOException {
+        String raw = message.getPayload();
+        int chars = raw.length();
+        int bytes = raw.getBytes(StandardCharsets.UTF_8).length;
+
         JsonNode payload;
         try {
-            payload = objectMapper.readTree(message.getPayload());
+            payload = objectMapper.readTree(raw);
         } catch (Exception ex) {
             log.warn("Unable to parse Retell websocket payload", ex);
             session.close(CloseStatus.BAD_DATA);
@@ -49,7 +67,16 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
         }
 
         String interactionType = payload.path("interaction_type").asText("");
+        log.info("Retell inbound session={} interaction_type={} payload_chars={} payload_bytes={}",
+                session.getId(), interactionType, chars, bytes);
+        // try {
+        //     log.info("Retell inbound payload:\n{}", objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(payload));
+        // } catch (Exception e) {
+        //     log.info("Retell inbound payload (raw): {}", raw);
+        // }
         // logInboundRetellMessage(interactionType, payload);
+
+        // ok(turn end), what is in your menu(turn end)
         switch (interactionType) {
             case "response_required":
             case "reminder_required":
@@ -85,6 +112,7 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        log.info("WebSocket closed session={} code={} reason={}", session.getId(), status.getCode(), status.getReason());
         conversationOrchestrator.endSession(session.getId());
     }
 
@@ -130,6 +158,35 @@ public class RetellWebSocketHandler extends TextWebSocketHandler {
             boolean contentComplete,
             boolean endCall
     ) throws IOException {
+        if (content == null) {
+            content = "";
+        }
+        // Chunk large responses to avoid "message too big" WebSocket close (Retell buffer limit)
+        int len = content.length();
+        if (len <= MAX_CHUNK_SIZE) {
+            sendOneResponseEvent(session, responseId, content, contentComplete, endCall);
+            return;
+        }
+        int offset = 0;
+        while (offset < len) {
+            int end = Math.min(offset + MAX_CHUNK_SIZE, len);
+            String chunk = content.substring(offset, end);
+            boolean isLast = end >= len;
+            sendOneResponseEvent(session, responseId, chunk, isLast && contentComplete, isLast && endCall);
+            offset = end;
+        }
+    }
+
+    private void sendOneResponseEvent(
+            WebSocketSession session,
+            long responseId,
+            String content,
+            boolean contentComplete,
+            boolean endCall
+    ) throws IOException {
+        log.info("Retell outbound session={} response_id={} content_complete={} end_call={} content={}",
+                session.getId(), responseId, contentComplete, endCall,
+                content.length() > 200 ? content.substring(0, 200) + "..." : content);
         Map<String, Object> response = new HashMap<>();
         response.put("response_type", "response");
         response.put("response_id", responseId);
